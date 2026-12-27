@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow,noarchive"><meta name="referrer" content="no-referrer">
+<title>家庭游戏室</title>
+<style>
+*{box-sizing:border-box}body{display:grid;place-items:center;min-height:100svh;margin:0;background:radial-gradient(#ecd9b085 1px,transparent 1.4px) 0 0/21px 21px,#fff9e9;color:#392b28;text-align:center;font:600 17px/1.65 'Yuanti SC','PingFang SC',sans-serif}
+main{padding:24px 18px;width:min(420px,100%)}h1{font-size:32px;letter-spacing:2px;margin:6px auto}p{margin:0 auto 15px}button,input{font:inherit;border:2px solid #392b28;color:inherit}
+input{background:#fffef7;width:100%;border-radius:16px;padding:11px 12px;margin:0 0 16px}
+button{cursor:pointer;background:#86e2b5;box-shadow:0 3px #392b28;border-radius:99px;padding:7px 22px}
+small{display:block;color:#795c49;font-weight:500;font-size:14px;margin:18px 0 0}
+progress{width:85%;height:22px;accent-color:#279f78}svg{width:min(110px,21vh);height:auto}
+@media(max-height:440px){main{padding:10px}svg{width:54px}h1{font-size:24px}p{margin:4px 0 8px}small{margin:9px 0 0}}
+</style></head>
+<body><main>
+<svg viewBox="0 0 110 115" fill="#ffda53" stroke="#392b28" stroke-width="4" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M27 57V37a28 28 0 0 1 56 0V54H70V37a15 15 0 0 0-30 0V57Z" fill="#86e2b5"/><rect x="12" y="47" width="86" height="61" rx="17"/><path d="M34 71v4m42-4v4M46 84q9 11 18 0" fill="none"/><path d="M22 63q1-6 7-6" stroke="white"/></svg>
+<h1>家庭游戏室</h1>
+<p id="status" role="status">正在检查家庭链接…</p>
+<progress id="bar" max="100" value="0" aria-label="游戏加载进度" hidden></progress>
+<form id="enter" hidden autocomplete="off">
+<input id="invite" aria-label="家庭链接" placeholder="粘贴完整家庭链接" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" required>
+<button>打开游戏</button>
+<small>链接只在这台设备上读取。请不要公开转发。</small>
+</form>
+<button id="retry" hidden>重新加载</button>
+<noscript>请用支持 JavaScript 的浏览器打开。</noscript>
+</main>
+<script>
+(()=>{
+ const shell=["g-67494eec0b6fec82.bin",327649]
+ const msg=document.getElementById('status'),bar=document.getElementById('bar')
+ const form=document.getElementById('enter'),field=document.getElementById('invite'),retry=document.getElementById('retry')
+ let generation=0,loading,active=''
+ function extract(text){
+  let s=text.trim()
+  for(let i=0;i<2;i++){try{s=decodeURIComponent(s)}catch{break}}
+  s=s.replace(/[\s\u200b-\u200d\ufeff]/g,'').replace(/\\([_-])/g,'$1')
+  const m=s.match(/(?:^|[#?&])k=([a-zA-Z0-9_-]{43})(?![a-zA-Z0-9_-])/)
+  return m?m[1]:/^[a-zA-Z0-9_-]{43}$/.test(s)?s:''
+ }
+ function ask(reason){
+  bar.hidden=true;form.hidden=false;retry.hidden=true;msg.textContent=reason
+ }
+
+ async function download([filename,size],progress,signal){
+  const controller=new AbortController()
+  let timer
+  const stop=()=>controller.abort()
+  const deadline=()=>{clearTimeout(timer);timer=setTimeout(stop,45000)}
+  signal?.addEventListener('abort',stop,{once:true})
+  try{
+   deadline()
+   const r=await fetch(filename,{signal:controller.signal,redirect:'error',credentials:'omit',referrerPolicy:'no-referrer'})
+   if(!r.ok)throw Error('download')
+   if(!r.body?.getReader){
+    const data=new Uint8Array(await r.arrayBuffer())
+    if(data.length!==size)throw Error('incomplete')
+    return data
+   }
+   const out=new Uint8Array(size),reader=r.body.getReader()
+   let at=0
+   for(;;){
+    const {done,value}=await reader.read()
+    if(done)break
+    deadline();out.set(value,at);at+=value.length;progress(Math.floor(100*at/size))
+   }
+   if(at!==size)throw Error('incomplete')
+   return out
+  }finally{clearTimeout(timer);signal?.removeEventListener('abort',stop)}
+ }
+ function unlock(bytes,key){
+  return crypto.subtle.decrypt({name:'AES-GCM',iv:bytes.subarray(0,12)},key,bytes.subarray(12))
+ }
+ async function openGame(secret){
+  const ticket=++generation
+  active=secret
+  form.hidden=retry.hidden=true
+  if(!secret)return ask(location.hash?'链接不完整，请重新粘贴。':'这里没有收到家庭链接，请粘贴家人发来的完整链接。')
+  if(!window.crypto?.subtle)return ask('请用新版浏览器打开 HTTPS 家庭链接。')
+  bar.hidden=false;msg.textContent='正在加载游戏…'
+  let bytes
+  try{
+   if(!loading)loading=download(shell,p=>{
+    bar.value=p;msg.textContent='正在加载游戏… '+p+'%'
+   })
+   bytes=await loading
+  }catch{
+   loading=null
+   if(ticket!==generation)return
+   bar.hidden=true;msg.textContent='游戏还没下载完，请检查网络后重试。';retry.hidden=false;return
+  }
+  if(ticket!==generation)return
+  msg.textContent='正在打开游戏…'
+  let html,key
+  try{
+   const raw=Uint8Array.from(atob(secret.replace(/-/g,'+').replace(/_/g,'/')+'='),c=>c.charCodeAt(0))
+   key=await crypto.subtle.importKey('raw',raw,'AES-GCM',false,['decrypt'])
+   const result=await unlock(bytes,key)
+   html=new TextDecoder().decode(result)
+  }catch{
+   if(ticket===generation)ask('这条链接没有解锁游戏，请重新粘贴完整链接。')
+   return
+  }
+  if(ticket!==generation)return
+  window.removeEventListener('hashchange',fromAddress)
+  document.open()
+  window.loadSpread=async(spec,progress,signal)=>unlock(await download(spec,progress,signal),key)
+  document.write(html);document.close()
+ }
+ function fromAddress(){openGame(extract(location.hash))}
+ form.onsubmit=e=>{
+  e.preventDefault()
+  const secret=extract(field.value)
+  if(!secret)return ask('链接不完整，请连同末尾的 #k= 和后面的内容一起复制。')
+  field.value=''
+  history.replaceState(null,'','#k='+secret)
+  openGame(secret)
+ }
+ retry.onclick=()=>openGame(active)
+ window.addEventListener('hashchange',fromAddress)
+ window.addEventListener('load',fromAddress,{once:true})
+})()
+</script></body></html>
